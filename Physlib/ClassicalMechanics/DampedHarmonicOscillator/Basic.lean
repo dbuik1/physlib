@@ -46,6 +46,8 @@ In the `Basic` module:
 - `IsUnderdamped`, `IsCriticallyDamped`, and `IsOverdamped` define the three damping
   regimes from the discriminant `γ^2 - 4 * m * k`.
 - `angularFrequency` selects the real frequency parameter from the damping regime.
+- `qualityFactor` is the dimensionless ratio `ω / (2 * decayRate)`; for positive damping
+  the three damping regimes correspond exactly to `1/2 < Q`, `Q = 1/2` and `Q < 1/2`.
 - `toUndamped_equationOfMotion` relates the damped and undamped equations of motion when
   the damping coefficient is zero.
 - `lagrangian` defines the Caldirola–Kanai lagrangian `exp (γ/m * t) * (T - V)`.
@@ -67,6 +69,7 @@ In the `Solution` module:
   - C.1. The force
   - C.2. Equation of motion if and only if Newton's second law
 - D. Damping regimes
+  - D.1. The quality factor
 - E. To undamped oscillator
 - F. The Caldirola–Kanai lagrangian and the equation of motion
   - F.1. The lagrangian
@@ -102,8 +105,6 @@ open Time
 TODO "Create a new file for the geometric model which properly models the
   position as a configuration space and velocity as its tangent space, see the
   HarmonicOscillator file."
-
-TODO "Define and prove properties of the quality factor Q."
 
 TODO "Define and prove properties of the relaxation time τ."
 
@@ -388,6 +389,107 @@ lemma angularFrequency_pos_of_overdamped (hS : S.IsOverdamped) :
 lemma angularFrequency_ne_zero_of_overdamped (hS : S.IsOverdamped) :
     S.angularFrequency ≠ 0 :=
   (S.angularFrequency_pos_of_overdamped hS).ne'
+
+/-!
+
+### D.1. The quality factor
+
+The quality factor `Q = ω / (2 * decayRate)` compares the natural oscillation rate with
+the rate at which damping drains the motion. It is dimensionless, and for positive
+damping the damping regimes correspond exactly to `1/2 < Q` (underdamped), `Q = 1/2`
+(critically damped) and `Q < 1/2` (overdamped).
+
+To characterize the regimes through the quality factor we first upgrade the
+one-directional regime lemmas above to if-and-only-if statements.
+
+-/
+
+/-- The decay rate is positive when the damping coefficient is positive. -/
+lemma decayRate_pos (hγ : 0 < S.γ) : 0 < S.decayRate :=
+  div_pos hγ (by linarith [S.m_pos])
+
+/-- A system is underdamped if and only if its decay rate is less than its natural
+angular frequency. -/
+lemma isUnderdamped_iff_decayRate_lt_ω : S.IsUnderdamped ↔ S.decayRate < S.ω := by
+  constructor
+  · exact S.isUnderdamped_decayRate
+  · intro h
+    rcases S.isUnderdamped_or_isCriticallyDamped_or_isOverdamped with h1 | h1 | h1
+    · exact h1
+    · rw [S.isCriticallyDamped_decayRate h1] at h
+      exact absurd h (lt_irrefl _)
+    · exact absurd h (not_lt.mpr (S.isOverdamped_decayRate h1).le)
+
+/-- A system is critically damped if and only if its natural angular frequency equals
+its decay rate. -/
+lemma isCriticallyDamped_iff_ω_eq_decayRate :
+    S.IsCriticallyDamped ↔ S.ω = S.decayRate := by
+  constructor
+  · exact S.isCriticallyDamped_decayRate
+  · intro h
+    rcases S.isUnderdamped_or_isCriticallyDamped_or_isOverdamped with h1 | h1 | h1
+    · have h2 := S.isUnderdamped_decayRate h1
+      rw [h] at h2
+      exact absurd h2 (lt_irrefl _)
+    · exact h1
+    · have h2 := S.isOverdamped_decayRate h1
+      rw [h] at h2
+      exact absurd h2 (lt_irrefl _)
+
+/-- A system is overdamped if and only if its natural angular frequency is less than
+its decay rate. -/
+lemma isOverdamped_iff_ω_lt_decayRate : S.IsOverdamped ↔ S.ω < S.decayRate := by
+  constructor
+  · exact S.isOverdamped_decayRate
+  · intro h
+    rcases S.isUnderdamped_or_isCriticallyDamped_or_isOverdamped with h1 | h1 | h1
+    · exact absurd h (not_lt.mpr (S.isUnderdamped_decayRate h1).le)
+    · rw [S.isCriticallyDamped_decayRate h1] at h
+      exact absurd h (lt_irrefl _)
+    · exact h1
+
+/-- The quality factor `Q = ω / (2 * decayRate)` of the damped harmonic oscillator.
+
+A large quality factor means the oscillator completes many oscillations before damping
+removes its energy. When `γ = 0` this definition takes the junk value `0` (division by
+zero); meaningful statements about the quality factor assume `0 < γ`. -/
+noncomputable def qualityFactor : ℝ := S.ω / (2 * S.decayRate)
+
+/-- The quality factor written in terms of the input data: `Q = m * ω / γ`. -/
+lemma qualityFactor_eq_m_mul_ω_div_gamma : S.qualityFactor = S.m * S.ω / S.γ := by
+  by_cases hγ : S.γ = 0
+  · simp [qualityFactor, decayRate, hγ]
+  · rw [qualityFactor, decayRate]
+    field_simp
+    ring
+
+/-- The quality factor is positive when the damping coefficient is positive. -/
+lemma qualityFactor_pos (hγ : 0 < S.γ) : 0 < S.qualityFactor :=
+  div_pos S.ω_pos (by linarith [S.decayRate_pos hγ])
+
+/-- For positive damping, a system is underdamped if and only if its quality factor
+exceeds `1/2`. -/
+lemma isUnderdamped_iff_one_half_lt_qualityFactor (hγ : 0 < S.γ) :
+    S.IsUnderdamped ↔ 1 / 2 < S.qualityFactor := by
+  rw [S.isUnderdamped_iff_decayRate_lt_ω, qualityFactor,
+    lt_div_iff₀ (by linarith [S.decayRate_pos hγ])]
+  constructor <;> intro h <;> linarith
+
+/-- For positive damping, a system is critically damped if and only if its quality
+factor equals `1/2`. -/
+lemma isCriticallyDamped_iff_qualityFactor_eq_one_half (hγ : 0 < S.γ) :
+    S.IsCriticallyDamped ↔ S.qualityFactor = 1 / 2 := by
+  rw [S.isCriticallyDamped_iff_ω_eq_decayRate, qualityFactor,
+    div_eq_iff (ne_of_gt (by linarith [S.decayRate_pos hγ]))]
+  constructor <;> intro h <;> linarith
+
+/-- For positive damping, a system is overdamped if and only if its quality factor is
+less than `1/2`. -/
+lemma isOverdamped_iff_qualityFactor_lt_one_half (hγ : 0 < S.γ) :
+    S.IsOverdamped ↔ S.qualityFactor < 1 / 2 := by
+  rw [S.isOverdamped_iff_ω_lt_decayRate, qualityFactor,
+    div_lt_iff₀ (by linarith [S.decayRate_pos hγ])]
+  constructor <;> intro h <;> linarith
 
 /-!
 ## E. To undamped oscillator
